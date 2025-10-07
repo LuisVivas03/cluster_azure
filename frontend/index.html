@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>AKS Multi-Tier App</title>
+</head>
+<body>
+    <h1>¡Aplicación Multi-Tier en AKS!</h1>
+    <p>Frontend funcionando correctamente.</p>
+    <button onclick="fetchData()">Probar Backend</button>
+    <div id="result"></div>
+
+    <script>
+        async function fetchData() {
+            try {
+                const response = await fetch('/api/data');
+                const data = await response.json();
+                document.getElementById('result').innerHTML = 
+                    'Backend response: ' + JSON.stringify(data);
+            } catch (error) {
+                document.getElementById('result').innerHTML = 
+                    'Error: ' + error.message;
+            }
+        }
+    </script>
+</body>
+</html>
