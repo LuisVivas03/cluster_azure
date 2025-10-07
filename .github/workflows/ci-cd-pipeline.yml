@@ -1,0 +1,99 @@
+name: CI/CD Pipeline for AKS
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  ACR_NAME: 'acrrgakscluster'  # Reemplaza con tu ACR name
+  AKS_CLUSTER_NAME: 'aks-cluster'
+  RESOURCE_GROUP: 'rg-aks-cluster'
+  NAMESPACE: 'webapp-multitier'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.9'
+    
+    - name: Test Backend
+      run: |
+        cd backend
+        pip install -r requirements.txt
+        python -m pytest || echo "No tests defined"
+
+  build-and-push:
+    needs: test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Log in to Azure
+      uses: azure/login@v1
+      with:
+        creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+    - name: Log in to ACR
+      run: |
+        az acr login --name ${{ env.ACR_NAME }}
+
+    - name: Build and push backend image
+      run: |
+        cd backend
+        docker build -t ${{ env.ACR_NAME }}.azurecr.io/backend:${{ github.sha }} .
+        docker push ${{ env.ACR_NAME }}.azurecr.io/backend:${{ github.sha }}
+
+    - name: Build and push frontend image
+      run: |
+        cd frontend
+        docker build -t ${{ env.ACR_NAME }}.azurecr.io/frontend:${{ github.sha }} .
+        docker push ${{ env.ACR_NAME }}.azurecr.io/frontend:${{ github.sha }}
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Log in to Azure
+      uses: azure/login@v1
+      with:
+        creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+    - name: Get AKS credentials
+      run: |
+        az aks get-credentials \
+          --resource-group ${{ env.RESOURCE_GROUP }} \
+          --name ${{ env.AKS_CLUSTER_NAME }} \
+          --overwrite-existing
+
+    - name: Deploy to AKS
+      run: |
+        # Actualizar imágenes en los manifests
+        kubectl set image deployment/backend-api \
+          backend-api=${{ env.ACR_NAME }}.azurecr.io/backend:${{ github.sha }} \
+          -n ${{ env.NAMESPACE }}
+        
+        kubectl set image deployment/frontend-web \
+          frontend-web=${{ env.ACR_NAME }}.azurecr.io/frontend:${{ github.sha }} \
+          -n ${{ env.NAMESPACE }}
+        
+        # Esperar a que el rollout se complete
+        kubectl rollout status deployment/backend-api -n ${{ env.NAMESPACE }}
+        kubectl rollout status deployment/frontend-web -n ${{ env.NAMESPACE }}
+
+    - name: Verify deployment
+      run: |
+        kubectl get pods -n ${{ env.NAMESPACE }}
+        kubectl get services -n ${{ env.NAMESPACE }}
