@@ -80,18 +80,19 @@ jobs:
 
     - name: Deploy to AKS
       run: |
-        # Actualizar imágenes en los manifests
-        kubectl set image deployment/backend-api \
-          backend-api=${{ env.ACR_NAME }}.azurecr.io/backend:${{ github.sha }} \
-          -n ${{ env.NAMESPACE }}
+        # Aplicar TODOS los manifests actualizados
+        kubectl apply -f k8s/ -n ${{ env.NAMESPACE }} --recursive
         
-        kubectl set image deployment/frontend-web \
-          frontend-web=${{ env.ACR_NAME }}.azurecr.io/frontend:${{ github.sha }} \
-          -n ${{ env.NAMESPACE }}
-        
-        # Esperar a que el rollout se complete
-        kubectl rollout status deployment/backend-api -n ${{ env.NAMESPACE }}
-        kubectl rollout status deployment/frontend-web -n ${{ env.NAMESPACE }}
+        # Esperar los rollouts con timeout extendido
+        kubectl rollout status deployment/backend-api -n ${{ env.NAMESPACE }} --timeout=900s
+        kubectl rollout status deployment/frontend-web -n ${{ env.NAMESPACE }} --timeout=900s
+
+    - name: Force restart if needed
+      run: |
+        # Si hay problemas, forzar recreación
+        kubectl rollout restart deployment/backend-api -n ${{ env.NAMESPACE }}
+        kubectl rollout restart deployment/frontend-web -n ${{ env.NAMESPACE }}
+
 
     - name: Verify deployment
       run: |
